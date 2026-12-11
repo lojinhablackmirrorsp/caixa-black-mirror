@@ -55,6 +55,7 @@ function demoApi() {
     },
     async cancel(id) { const s = S(), sale = s.sales.find(x => x.id === id); if (!sale || sale.canceled) return; sale.canceled = true;
       for (const it of sale.sale_items) { s.stock[it.product_id] = s.stock[it.product_id] || {}; s.stock[it.product_id][it.size] = (s.stock[it.product_id][it.size] || 0) + it.qty; } save(); },
+    async rangeSales(from, to) { return clone(S().sales.filter(x => x.day >= from && x.day <= to)); },
     async daySales(day) { return clone(S().sales.filter(x => x.day === day).sort((a,b) => b.created_at.localeCompare(a.created_at))); },
     async closing(day) { return clone(S().closings[day] || null); },
     async closings() { return clone(Object.values(S().closings).sort((a,b) => b.day.localeCompare(a.day)).slice(0, 14)); },
@@ -81,6 +82,7 @@ function supaApi(sb) {
     },
     async sell(payment, items, received) { return chk(await sb.rpc('register_sale', {p_payment: payment, p_items: items, p_received: received ?? null})); },
     async cancel(id) { chk(await sb.rpc('cancel_sale', {p_sale: id})); },
+    async rangeSales(from, to) { const out = []; for (let i = 0; ; i += 1000) { const r = chk(await sb.from('sales').select('*, sale_items(*)').gte('day', from).lte('day', to).order('created_at').range(i, i + 999)); out.push(...r); if (r.length < 1000) return out; } },
     async daySales(day) { return chk(await sb.from('sales').select('*, sale_items(*)').eq('day', day).order('created_at', {ascending: false})); },
     async closing(day) { return chk(await sb.from('closings').select('*').eq('day', day).maybeSingle()); },
     async closings() { return chk(await sb.from('closings').select('day,closed_at,total,n_sales').order('day', {ascending: false}).limit(14)); },
@@ -208,8 +210,9 @@ async function loadDay() {
   try { const [s, c, h] = await Promise.all([api.daySales(d), api.closing(d), api.closings()]); if ($('day').value !== d) return; sales = s; closing = c; renderClose(h); }
   catch (e) { $('sales').innerHTML = '<li class="empty"></li>'; $('sales').firstChild.textContent = errMsg(e); }
 }
-function summary() {
-  const ok = sales.filter(s => !s.canceled), bp = new Map(), bpay = new Map(); let tot = 0, items = 0;
+function summary() { return summarize(sales); }
+function summarize(list) {
+  const ok = list.filter(s => !s.canceled), bp = new Map(), bpay = new Map(); let tot = 0, items = 0;
   for (const s of ok) { tot += +s.total; const k = s.payment || 'Não informado', y = bpay.get(k) || {payment: k, n: 0, value: 0}; y.n++; y.value += +s.total; bpay.set(k, y);
     for (const i of s.sale_items || []) { items += i.qty; const kk = i.product_id + '|' + i.size, r = bp.get(kk) || {product_id: i.product_id, name: i.name, size: i.size, qty: 0, value: 0}; r.qty += i.qty; r.value += i.qty * i.unit_price; bp.set(kk, r); } }
   const stockNow = products.flatMap(p => sizesOf(p).map(z => ({product_id: p.id, name: p.name, size: z, qty: avail(p.id, z)})));
@@ -251,6 +254,110 @@ $('copy').onclick = async () => { try { await navigator.clipboard.writeText(summ
 $('close').onclick = () => { const S = summary(), d = $('day').value;
   dialog('Fechar ' + fmtDay(d) + ' com ' + brl(S.total) + ' em ' + S.n_sales + ' vendas? O estoque atual fica guardado junto.', async () => {
     try { await api.closeDay(d, S); toast('Dia fechado e guardado'); await loadDay(); } catch (e) { toast(errMsg(e)); } }); };
+
+/* =================== relatórios em PDF =================== */
+let pdfLibs = null;
+const loadPdfLibs = () => pdfLibs || (pdfLibs = loadScript('https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js')
+  .then(() => loadScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@5.0.9/dist/jspdf.plugin.autotable.min.js'))
+  .catch(e => { pdfLibs = null; throw e; }));
+const brDate = d => d.split('-').reverse().join('/');
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+// R: {kind:'dia'|'periodo', from, to, list, stock, stockTitle, closing}
+function buildPdf(R) {
+  const {jsPDF} = window.jspdf, doc = new jsPDF({unit: 'mm', format: 'a4'});
+  const table = o => window.autoTable ? window.autoTable(doc, o) : doc.autoTable(o);
+  const S = summarize(R.list), W = 210, M = 14, store = (CFG.STORE_NAME || 'Loja').toUpperCase(), period = R.kind === 'periodo';
+  const days = period ? Math.round((new Date(R.to) - new Date(R.from)) / 864e5) + 1 : 1;
+  const head = {fillColor: [17, 17, 17], textColor: 255, fontStyle: 'bold', fontSize: 8.5, cellPadding: {top: 2.6, bottom: 2.6, left: 3, right: 3}};
+  const base = {theme: 'plain', margin: {left: M, right: M, top: 18, bottom: 16}, styles: {font: 'helvetica', fontSize: 9, textColor: [17, 17, 17], cellPadding: {top: 2.2, bottom: 2.2, left: 3, right: 3}, lineColor: [225, 225, 225], lineWidth: {bottom: 0.2}}, headStyles: head, footStyles: {fontStyle: 'bold', fontSize: 9.5, fillColor: [242, 242, 242]}};
+  const empty = (t, n) => [[{content: t, colSpan: n, styles: {textColor: [120, 120, 120]}}]];
+  const align = map => c => { const h = map[c.column.index]; if (h) c.cell.styles.halign = h; };
+  // cabeçalho
+  doc.setFillColor(17, 17, 17); doc.rect(0, 0, W, 44, 'F');
+  doc.setTextColor(255); doc.setFont('helvetica', 'normal'); doc.setFontSize(11); doc.setCharSpace(2.2); doc.text(store, M, 15); doc.setCharSpace(0);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(22); doc.text(period ? 'RELATÓRIO DO PERÍODO' : 'FECHAMENTO DO DIA', M, 29);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+  doc.text(period ? brDate(R.from) + ' a ' + brDate(R.to) + ' (' + days + (days === 1 ? ' dia)' : ' dias)') : cap(fmtDay(R.from)), M, 37);
+  doc.setFontSize(8); doc.setTextColor(190);
+  if (!period) doc.text(R.closing ? 'Fechado às ' + hhmm(R.closing.closed_at) : 'Ainda não fechado', W - M, 29, {align: 'right'});
+  doc.text('Gerado em ' + new Date().toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'}), W - M, 37, {align: 'right'});
+  // números principais
+  const k = [['TOTAL VENDIDO', brl(S.total)], ['VENDAS', String(S.n_sales)], ['ITENS', String(S.n_items)], ['TICKET MÉDIO', brl(S.n_sales ? S.total / S.n_sales : 0)]];
+  const gap = 4, bw = (W - 2 * M - gap * 3) / 4, by = 52;
+  k.forEach(([l, v], i) => { const x = M + i * (bw + gap), dark = i === 0;
+    doc.setFillColor(...(dark ? [17, 17, 17] : [242, 242, 242])); doc.roundedRect(x, by, bw, 22, 2.5, 2.5, 'F');
+    doc.setTextColor(...(dark ? [200, 200, 200] : [110, 110, 110])); doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.text(l, x + 4, by + 7);
+    doc.setTextColor(dark ? 255 : 17); doc.setFontSize(v.length > 11 ? 12 : 14); doc.text(v, x + 4, by + 16.5); });
+  let y = by + 32;
+  const title = t => { if (y > 262) { doc.addPage(); y = 20; } doc.setTextColor(17); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setCharSpace(0.4); doc.text(t, M, y); doc.setCharSpace(0); y += 3; };
+  const after = () => { y = doc.lastAutoTable.finalY + 10; };
+  // resumo por dia (período)
+  if (period) {
+    const per = new Map();
+    for (const s of R.list) { if (s.canceled) continue; const r = per.get(s.day) || {n: 0, items: 0, v: 0}; r.n++; r.v += +s.total; r.items += (s.sale_items || []).reduce((a, i) => a + i.qty, 0); per.set(s.day, r); }
+    title('RESUMO POR DIA');
+    const rows = [...per].sort((a, b) => a[0].localeCompare(b[0]));
+    table({...base, startY: y, head: [['Dia', 'Vendas', 'Itens', 'Total']],
+      body: rows.length ? rows.map(([d, r]) => [cap(new Date(d + 'T12:00').toLocaleDateString('pt-BR', {weekday: 'short', day: '2-digit', month: '2-digit'})), r.n, r.items, brl(r.v)]) : empty('Nenhuma venda no período.', 4),
+      foot: rows.length ? [['Total', S.n_sales, S.n_items, brl(S.total)]] : undefined,
+      columnStyles: {1: {cellWidth: 24}, 2: {cellWidth: 24}, 3: {cellWidth: 36}}, didParseCell: align({1: 'right', 2: 'right', 3: 'right'})});
+    after();
+  }
+  // vendido por produto
+  title('VENDIDO POR PRODUTO');
+  table({...base, startY: y, head: [['Produto', 'Tam.', 'Qtd', 'Preço unit.', 'Subtotal']],
+    body: S.sold.length ? S.sold.map(r => [r.name, sizeLabel(r.size) || '-', r.qty, brl(r.value / r.qty), brl(r.value)]) : empty('Nada vendido.', 5),
+    foot: S.sold.length ? [['Total', '', S.n_items, '', brl(S.total)]] : undefined,
+    columnStyles: {1: {cellWidth: 16}, 2: {cellWidth: 16}, 3: {cellWidth: 30}, 4: {cellWidth: 30}}, didParseCell: align({1: 'center', 2: 'right', 3: 'right', 4: 'right'})});
+  after();
+  // pagamentos
+  const cash = R.list.filter(s => !s.canceled && s.cash_received != null), rec = cash.reduce((a, s) => a + +s.cash_received, 0), chg = cash.reduce((a, s) => a + +s.change_given, 0);
+  title('POR FORMA DE PAGAMENTO');
+  table({...base, startY: y, head: [['Forma de pagamento', 'Vendas', 'Valor']],
+    body: S.payments.length ? S.payments.map(p => [p.payment, p.n, brl(p.value)]) : empty('Sem vendas.', 3),
+    foot: S.payments.length ? [['Total', S.n_sales, brl(S.total)]] : undefined,
+    columnStyles: {1: {cellWidth: 24}, 2: {cellWidth: 36}}, didParseCell: align({1: 'right', 2: 'right'})});
+  after();
+  if (cash.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90);
+    doc.text('Dinheiro: recebido ' + brl(rec) + ', troco dado ' + brl(chg) + ', ficou no caixa ' + brl(rec - chg) + ' (vendas com valor recebido informado).', M, y - 4); y += 4; }
+  // vendas
+  title(period ? 'VENDAS DO PERÍODO' : 'VENDAS DO DIA');
+  const list = R.list.slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const when = s => period ? brDate(s.day).slice(0, 5) + ' ' + hhmm(s.created_at) : hhmm(s.created_at);
+  table({...base, startY: y, head: [[period ? 'Data' : 'Hora', 'Itens', 'Pagamento', 'Recebido', 'Troco', 'Total']],
+    body: list.length ? list.map(s => [when(s), (s.sale_items || []).map(i => i.qty + 'x ' + i.name + (sizeLabel(i.size) ? ' ' + i.size : '')).join('\n'),
+      s.canceled ? 'Cancelada' : (s.payment || '-'), s.cash_received != null ? brl(s.cash_received) : '-', s.change_given != null ? brl(s.change_given) : '-', brl(s.total)]) : empty('Nenhuma venda registrada.', 6),
+    columnStyles: {0: {cellWidth: period ? 24 : 15}, 2: {cellWidth: 24}, 3: {cellWidth: 23}, 4: {cellWidth: 21}, 5: {cellWidth: 25}},
+    didParseCell: c => { if (c.column.index >= 3) c.cell.styles.halign = 'right';
+      if (c.section === 'body' && list[c.row.index] && list[c.row.index].canceled) { c.cell.styles.textColor = [160, 160, 160]; c.cell.styles.fontStyle = 'italic'; } }});
+  after();
+  // estoque
+  title(R.stockTitle);
+  const g = new Map(); for (const r of R.stock) g.set(r.name, (g.get(r.name) || []).concat(r));
+  const cols = ['P', 'M', 'G', 'GG'];
+  table({...base, startY: y, head: [['Produto', ...cols, 'Total']],
+    body: [...g].map(([n, rs]) => { const t = rs.reduce((a, r) => a + r.qty, 0), sized = rs.some(r => sizeLabel(r.size));
+      return [n, ...cols.map(z => { const r = rs.find(x => x.size === z); return sized ? (r ? r.qty : '-') : ''; }), t ? t : 'Esgotado']; }),
+    columnStyles: {1: {cellWidth: 16}, 2: {cellWidth: 16}, 3: {cellWidth: 16}, 4: {cellWidth: 16}, 5: {cellWidth: 26, fontStyle: 'bold'}},
+    didParseCell: c => { align({1: 'center', 2: 'center', 3: 'center', 4: 'center', 5: 'right'})(c); if (c.section === 'body' && c.cell.raw === 0) c.cell.styles.textColor = [170, 170, 170]; }});
+  // rodapé
+  const n = doc.getNumberOfPages(), foot = store + (period ? ' · Relatório ' + brDate(R.from) + ' a ' + brDate(R.to) : ' · Fechamento ' + brDate(R.from));
+  for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(140); doc.text(foot, M, 290); doc.text(i + ' / ' + n, W - M, 290, {align: 'right'}); }
+  doc.save(period ? 'relatorio-' + R.from + '-a-' + R.to + '.pdf' : 'fechamento-' + R.from + '.pdf');
+}
+const stockNow = () => products.flatMap(p => sizesOf(p).map(z => ({product_id: p.id, name: p.name, size: z, qty: avail(p.id, z)})));
+async function runReport(btn, make) {
+  const label = btn.textContent; btn.disabled = true; btn.textContent = 'Gerando…';
+  try { await loadPdfLibs(); buildPdf(await make()); toast('PDF gerado.'); }
+  catch (e) { console.error(e); toast(!window.jspdf || e instanceof Event ? 'Não deu para gerar o PDF: verifique a internet.' : (e && e.code ? errMsg(e) : 'Não deu para gerar o PDF neste aparelho.')); }
+  btn.disabled = false; btn.textContent = label;
+}
+$('pdf').onclick = () => runReport($('pdf'), async () => { const d = $('day').value, snap = d !== today() && closing && Array.isArray(closing.stock);
+  return {kind: 'dia', from: d, to: d, list: sales, closing, stock: snap ? closing.stock : stockNow(), stockTitle: snap ? 'ESTOQUE NO FECHAMENTO' : 'ESTOQUE QUE SOBROU'}; });
+{ const t = new Date(); $('rfrom').value = dayOf(new Date(t.getFullYear(), t.getMonth(), 1)); $('rto').value = today(); }
+$('rpdf').onclick = () => { const from = $('rfrom').value, to = $('rto').value;
+  if (!from || !to) return toast('Escolha as duas datas.'); if (from > to) return toast('A data inicial precisa ser antes da final.');
+  runReport($('rpdf'), async () => ({kind: 'periodo', from, to, list: await api.rangeSales(from, to), stock: stockNow(), stockTitle: 'ESTOQUE ATUAL'})); };
 
 /* =================== produtos =================== */
 function renderProducts() {

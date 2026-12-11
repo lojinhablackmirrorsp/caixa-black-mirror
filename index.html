@@ -65,6 +65,7 @@
     <div class="bar">
       <label>Dia<input type="date" id="day"></label>
       <button id="copy" class="ghost">Copiar resumo</button>
+      <button id="pdf" class="ghost">PDF do dia</button>
       <button id="close" class="go">Fechar o dia</button>
     </div>
     <p class="status" id="dayname"></p>
@@ -79,6 +80,13 @@
     <div class="panel"><h3>Por pagamento</h3><div class="rows" id="bypay"></div></div>
     <div class="panel"><h3 id="stkh">Estoque que sobrou</h3><div class="stk" id="stk"></div></div>
     <div class="panel"><h3>Vendas do dia</h3><ul class="sales" id="sales"></ul></div>
+    <div class="panel"><h3>Relatório por período</h3>
+      <div class="bar" style="margin:0">
+        <label>De<input type="date" id="rfrom"></label>
+        <label>Até<input type="date" id="rto"></label>
+        <button id="rpdf" class="go">PDF do período</button>
+      </div>
+    </div>
     <div class="panel"><h3>Fechamentos anteriores</h3><ul class="hist" id="hist"></ul></div>
   </section>
 

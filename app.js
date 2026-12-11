@@ -353,7 +353,7 @@ async function runReport(btn, make) {
   btn.disabled = false; btn.innerHTML = label;
 }
 $('pdf').onclick = () => runReport($('pdf'), async () => { const d = $('day').value, snap = d !== today() && closing && Array.isArray(closing.stock);
-  return {kind: 'dia', from: d, to: d, list: sales, closing, stock: snap ? closing.stock : stockNow(), stockTitle: snap ? 'ESTOQUE NO FECHAMENTO' : 'ESTOQUE QUE SOBROU'}; });
+  return {kind: 'dia', from: d, to: d, list: sales, closing, stock: snap ? closing.stock : stockNow(), stockTitle: snap ? 'ESTOQUE NO FECHAMENTO' : 'ESTOQUE'}; });
 { const t = new Date(); $('rfrom').value = dayOf(new Date(t.getFullYear(), t.getMonth(), 1)); $('rto').value = today(); }
 $('rpdf').onclick = () => { const from = $('rfrom').value, to = $('rto').value;
   if (!from || !to) return toast('Escolha as duas datas.'); if (from > to) return toast('A data inicial precisa ser antes da final.');

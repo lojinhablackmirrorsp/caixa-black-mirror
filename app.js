@@ -347,10 +347,10 @@ function buildPdf(R) {
 }
 const stockNow = () => products.flatMap(p => sizesOf(p).map(z => ({product_id: p.id, name: p.name, size: z, qty: avail(p.id, z)})));
 async function runReport(btn, make) {
-  const label = btn.textContent; btn.disabled = true; btn.textContent = 'Gerando…';
+  const label = btn.innerHTML; btn.disabled = true; btn.textContent = 'Gerando…';
   try { await loadPdfLibs(); buildPdf(await make()); toast('PDF gerado.'); }
   catch (e) { console.error(e); toast(!window.jspdf || e instanceof Event ? 'Não deu para gerar o PDF: verifique a internet.' : (e && e.code ? errMsg(e) : 'Não deu para gerar o PDF neste aparelho.')); }
-  btn.disabled = false; btn.textContent = label;
+  btn.disabled = false; btn.innerHTML = label;
 }
 $('pdf').onclick = () => runReport($('pdf'), async () => { const d = $('day').value, snap = d !== today() && closing && Array.isArray(closing.stock);
   return {kind: 'dia', from: d, to: d, list: sales, closing, stock: snap ? closing.stock : stockNow(), stockTitle: snap ? 'ESTOQUE NO FECHAMENTO' : 'ESTOQUE QUE SOBROU'}; });

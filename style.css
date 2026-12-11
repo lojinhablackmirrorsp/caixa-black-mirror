@@ -174,3 +174,7 @@ label.file input{position:absolute;opacity:0;width:1px;height:1px}
 .troco:empty{display:none}
 .troco b{font-size:24px;font-weight:800}
 .troco.short{background:transparent;border:1.5px solid #c62828;color:#c62828}
+
+/* PDF do dia em destaque */
+.pdfbig{margin:0 0 16px;min-height:62px;font-size:18px}
+.bar .ghost.strong{border-color:var(--ink);font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:14px}

@@ -65,7 +65,7 @@ Os itens **voltam para o estoque** e a venda sai do total do dia. Ela continua n
    - **Estoque que sobrou**.
 3. Toque em **Fechar o dia** e confirme. Isso guarda o resumo das vendas e o estoque do momento.
 4. Se quiser mandar o resumo no WhatsApp, toque em **Copiar resumo** e cole na conversa.
-5. Para guardar ou imprimir, toque em **PDF do dia**. O app gera um relatório em PDF com tabelas: total, vendas, o que saiu de cada produto, formas de pagamento, a lista de vendas (com valor recebido e troco) e o estoque que sobrou.
+5. Para guardar ou imprimir, toque no botão preto **Baixar PDF do dia**, logo no topo da aba. O app gera um relatório em PDF com tabelas: total, vendas, o que saiu de cada produto, formas de pagamento, a lista de vendas (com valor recebido e troco) e o estoque que sobrou.
 
 > Vendeu ou cancelou alguma coisa depois de fechar? O app avisa. É só tocar em **Fechar de novo** para atualizar.
 

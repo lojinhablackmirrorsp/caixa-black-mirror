@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Caixa da loja</title>
+<meta name="claude:search" content="Aplicativo de caixa (ponto de venda) para uma loja pequena, em preto e branco: toque nos cards dos produtos com foto e preço, escolha o tamanho da camiseta, veja o pedido e o total e finalize a venda. Controla o estoque por tamanho, mostra o que está esgotado e faz o fechamento do dia com o que foi vendido e o estoque que sobrou. Lembra um PDV ou caixa registradora simples para celular.">
+<meta name="theme-color" content="#f2f2f2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><path d="M2 4h3l2.4 10.5h11L21 7H6.2"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+</svg>
+<div class="demo" id="demo" hidden>Modo demonstração: os dados ficam só neste aparelho.</div>
+<header><div class="wrap">
+  <div class="top"><h1 id="store">Black Mirror</h1><a class="bag" href="#vender" aria-label="Pedido atual"><svg><use href="#i-bag"/></svg><b id="bagn"></b></a></div>
+  <nav id="nav">
+    <a href="#vender" id="t-vender">Vender</a>
+    <a href="#fechamento" id="t-fechamento">Fechamento</a>
+    <a href="#produtos" id="t-produtos">Produtos</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+  <p class="status" id="status">Carregando…</p>
+
+  <form class="login" id="login" hidden>
+    <h2>Entrar</h2>
+    <label>E-mail<input type="email" id="lemail" autocomplete="username" required></label>
+    <label>Senha<input type="password" id="lpass" autocomplete="current-password" required></label>
+    <p class="err" id="lerr"></p>
+    <button class="go" type="submit">Entrar <svg><use href="#i-arrow"/></svg></button>
+  </form>
+
+  <section id="v-vender" hidden>
+    <div class="tiles" id="tiles"></div>
+    <p class="hint" id="tilehint"></p>
+    <div class="order">
+      <div class="oh"><svg><use href="#i-cart"/></svg><h2>Seu pedido</h2><button class="clear" id="clear" type="button"><svg><use href="#i-trash"/></svg>Limpar</button></div>
+      <ul class="lines" id="lines"></ul>
+      <div class="pay" id="pay" role="group" aria-label="Forma de pagamento">
+        <button type="button" data-p="Pix" aria-pressed="false">Pix</button>
+        <button type="button" data-p="Dinheiro" aria-pressed="false">Dinheiro</button>
+        <button type="button" data-p="Cartão" aria-pressed="false">Cartão</button>
+      </div>
+      <div class="cash" id="cash" hidden>
+        <label>Valor recebido (R$)<input id="recv" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+        <div class="quick" id="quick"></div>
+        <div class="troco" id="troco"></div>
+      </div>
+      <div class="tot"><div><b>TOTAL</b><span id="cnt">0 itens</span></div><b id="total">R$ 0,00</b></div>
+    </div>
+    <div class="checkout"><button class="go" id="finish" disabled>Finalizar venda <svg><use href="#i-arrow"/></svg></button></div>
+  </section>
+
+  <section id="v-fechamento" hidden>
+    <div class="bar">
+      <label>Dia<input type="date" id="day"></label>
+      <button id="copy" class="ghost">Copiar resumo</button>
+      <button id="close" class="go">Fechar o dia</button>
+    </div>
+    <p class="status" id="dayname"></p>
+    <div class="closed" id="closed" hidden></div>
+    <div class="kpis">
+      <div class="kpi big"><span>Total vendido</span><b id="k-tot">R$ 0,00</b></div>
+      <div class="kpi"><span>Vendas</span><b id="k-n">0</b></div>
+      <div class="kpi"><span>Itens</span><b id="k-i">0</b></div>
+      <div class="kpi"><span>Ticket médio</span><b id="k-m">R$ 0,00</b></div>
+    </div>
+    <div class="panel"><h3>Vendido por produto</h3><div class="rows" id="byprod"></div></div>
+    <div class="panel"><h3>Por pagamento</h3><div class="rows" id="bypay"></div></div>
+    <div class="panel"><h3 id="stkh">Estoque que sobrou</h3><div class="stk" id="stk"></div></div>
+    <div class="panel"><h3>Vendas do dia</h3><ul class="sales" id="sales"></ul></div>
+    <div class="panel"><h3>Fechamentos anteriores</h3><ul class="hist" id="hist"></ul></div>
+  </section>
+
+  <section id="v-produtos" hidden>
+    <div class="plist" id="plist"></div>
+    <button class="go add" id="addp">Adicionar produto <svg><use href="#i-plus"/></svg></button>
+    <form class="newp" id="newp" hidden>
+      <div class="pc" style="padding:0;display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:8px">
+        <label>Nome<input id="np-name" maxlength="40" required></label>
+        <label>Preço (R$)<input id="np-price" inputmode="decimal" placeholder="0,00" required></label>
+      </div>
+      <label class="chk"><input type="checkbox" id="np-sizes"> Tem tamanhos (P, M, G, GG)</label>
+      <button class="go" type="submit">Criar produto</button>
+    </form>
+    <p class="hint">Toque na foto para trocar. Pelo celular dá para tirar a foto na hora. Foto com fundo branco fica melhor. As mudanças aparecem para toda a equipe.</p>
+    <button class="out-btn" id="logout" hidden>Sair desta conta</button>
+  </section>
+</main>
+
+<div class="sheet" id="sheet" hidden><div role="dialog" aria-modal="true" aria-labelledby="sh-t"><h3 id="sh-t"></h3><p>Escolha o tamanho</p><div class="sizes" id="sizes"></div><button class="ghost" id="shno">Voltar</button></div></div>
+<div class="toast" id="toast" hidden><span id="toastmsg"></span><button id="undo">Desfazer</button></div>
+<div class="dlg" id="dlg" hidden><div role="dialog" aria-modal="true"><p id="dlgmsg"></p><div class="b"><button class="ghost" id="dlgno">Voltar</button><button class="ok" id="dlgok">Confirmar</button></div></div></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

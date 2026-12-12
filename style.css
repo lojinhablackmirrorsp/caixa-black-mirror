@@ -178,3 +178,9 @@ label.file input{position:absolute;opacity:0;width:1px;height:1px}
 /* PDF do dia em destaque */
 .pdfbig{margin:0 0 16px;min-height:62px;font-size:18px}
 .bar .ghost.strong{border-color:var(--ink);font-weight:700;text-transform:uppercase;letter-spacing:.05em;font-size:14px}
+.who{text-align:center;font-size:13px;color:var(--mute);margin:10px 0 0;font-weight:500}
+nav a[hidden]{display:none}
+.go[hidden]{display:none}
+#pwdwrap{z-index:40}
+.linkbtn{background:none;border:0;padding:0 2px;min-height:32px;font:600 13px Montserrat,system-ui,sans-serif;color:var(--ink);text-decoration:underline;cursor:pointer}
+.linkbtn[hidden],.out-btn[hidden]{display:none}

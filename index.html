@@ -24,9 +24,10 @@
   <div class="top"><h1 id="store">Black Mirror</h1><a class="bag" href="#vender" aria-label="Pedido atual"><svg><use href="#i-bag"/></svg><b id="bagn"></b></a></div>
   <nav id="nav">
     <a href="#vender" id="t-vender">Vender</a>
-    <a href="#fechamento" id="t-fechamento">Fechamento</a>
+    <a href="#fechamento" id="t-fechamento" hidden>Fechamento</a>
     <a href="#produtos" id="t-produtos">Produtos</a>
   </nav>
+  <p class="who"><span id="who"></span> <button class="linkbtn" id="chpw" type="button" hidden>Mudar senha</button></p>
 </div></header>
 
 <main class="wrap">
@@ -34,7 +35,7 @@
 
   <form class="login" id="login" hidden>
     <h2>Entrar</h2>
-    <label>E-mail<input type="email" id="lemail" autocomplete="username" required></label>
+    <label>Usuário<input type="text" id="lemail" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
     <label>Senha<input type="password" id="lpass" autocomplete="current-password" required></label>
     <p class="err" id="lerr"></p>
     <button class="go" type="submit">Entrar <svg><use href="#i-arrow"/></svg></button>
@@ -78,8 +79,10 @@
     </div>
     <div class="panel"><h3>Vendido por produto</h3><div class="rows" id="byprod"></div></div>
     <div class="panel"><h3>Por pagamento</h3><div class="rows" id="bypay"></div></div>
+    <div class="panel"><h3>Por vendedor</h3><div class="rows" id="bysel"></div></div>
     <div class="panel"><h3 id="stkh">Estoque que sobrou</h3><div class="stk" id="stk"></div></div>
     <div class="panel"><h3>Vendas do dia</h3><ul class="sales" id="sales"></ul></div>
+    <div class="panel"><h3>Histórico de alterações</h3><ul class="sales" id="log"></ul></div>
     <div class="panel"><h3>Relatório por período</h3>
       <div class="bar" style="margin:0">
         <label>De<input type="date" id="rfrom"></label>
@@ -101,12 +104,22 @@
       <label class="chk"><input type="checkbox" id="np-sizes"> Tem tamanhos (P, M, G, GG)</label>
       <button class="go" type="submit">Criar produto</button>
     </form>
-    <p class="hint">Toque na foto para trocar. Pelo celular dá para tirar a foto na hora. Foto com fundo branco fica melhor. As mudanças aparecem para toda a equipe.</p>
+    <p class="hint" id="phint">Toque na foto para trocar. Pelo celular dá para tirar a foto na hora. Foto com fundo branco fica melhor. As mudanças aparecem para toda a equipe.</p>
+    <button class="out-btn" id="chpw2" hidden>Mudar minha senha</button>
     <button class="out-btn" id="logout" hidden>Sair desta conta</button>
   </section>
 </main>
 
 <div class="sheet" id="sheet" hidden><div role="dialog" aria-modal="true" aria-labelledby="sh-t"><h3 id="sh-t"></h3><p>Escolha o tamanho</p><div class="sizes" id="sizes"></div><button class="ghost" id="shno">Voltar</button></div></div>
+<div class="dlg" id="pwdwrap" hidden><form class="login" id="pwd" style="margin:0">
+  <h2 id="pwt">Crie sua senha</h2>
+  <p style="margin:0;font-size:14px;color:var(--mute)" id="pwtxt">É o seu primeiro acesso. Troque a senha inicial por uma só sua, com pelo menos 6 caracteres. Ela vale nos próximos logins.</p>
+  <label>Nova senha<input type="password" id="pw1" autocomplete="new-password" required></label>
+  <label>Repita a nova senha<input type="password" id="pw2" autocomplete="new-password" required></label>
+  <p class="err" id="pwerr"></p>
+  <button class="go" id="pwok" type="submit">Salvar senha</button>
+  <button class="ghost" id="pwout" type="button">Sair</button>
+</form></div>
 <div class="toast" id="toast" hidden><span id="toastmsg"></span><button id="undo">Desfazer</button></div>
 <div class="dlg" id="dlg" hidden><div role="dialog" aria-modal="true"><p id="dlgmsg"></p><div class="b"><button class="ghost" id="dlgno">Voltar</button><button class="ok" id="dlgok">Confirmar</button></div></div></div>
 

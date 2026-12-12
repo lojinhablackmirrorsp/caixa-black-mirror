@@ -44,11 +44,15 @@ function demoApi() {
   return {
     demo: true,
     async session() { return {email: 'demonstração'}; },
+    async staff() { return []; },
+    async isAdmin() { return true; },
+    async history(day) { return []; },
+    async mustChange() { return false; },
     async catalog() { const s = S(); return {products: clone(s.products.filter(p => p.active).sort((a,b) => a.position - b.position)), stock: clone(s.stock)}; },
     async sell(payment, items, received) {
       const s = S(), prods = Object.fromEntries(s.products.map(p => [p.id, p]));
       for (const it of items) { const q = (s.stock[it.product_id] || {})[it.size || 'U'] || 0; if (q < it.qty) throw new Error('Sem estoque: ' + prods[it.product_id].name + ' ' + sizeLabel(it.size)); }
-      const sale = {id: 'd' + Date.now() + Math.random().toString(36).slice(2,6), created_at: new Date().toISOString(), day: today(), payment, canceled: false, sale_items: []};
+      const sale = {id: 'd' + Date.now() + Math.random().toString(36).slice(2,6), created_at: new Date().toISOString(), day: today(), payment, canceled: false, seller: 'demonstração', sale_items: []};
       let total = 0;
       for (const it of items) { const p = prods[it.product_id], sz = it.size || 'U'; s.stock[p.id][sz] -= it.qty; sale.sale_items.push({product_id:p.id, name:p.name, size:sz, qty:it.qty, unit_price:p.price}); total += p.price * it.qty; }
       sale.total = Math.round(total*100)/100; if (received != null) { if (received < sale.total) throw new Error('Valor recebido menor que o total'); sale.cash_received = received; sale.change_given = Math.round((received - sale.total)*100)/100; } s.sales.push(sale); save(); return sale.id;
@@ -73,6 +77,11 @@ function supaApi(sb) {
   return {
     demo: false,
     async session() { const {data} = await sb.auth.getSession(); return data.session ? {email: data.session.user.email} : null; },
+    async staff() { const {data, error} = await sb.from('vendedores').select('email,nome'); return error ? [] : data; },
+    async isAdmin() { const {data, error} = await sb.rpc('is_admin'); return error ? true : !!data; },
+    async mustChange() { const {data, error} = await sb.rpc('precisa_trocar_senha'); return error ? false : !!data; },
+    async changePassword(pw) { chk(await sb.auth.updateUser({password: pw})); const {error} = await sb.rpc('marcar_senha_trocada'); if (error) throw error; },
+    async history(day) { const {data, error} = await sb.from('historico').select('at,quem,acao,detalhe').eq('dia', day).order('at', {ascending: false}).limit(300); return error ? [] : data; },
     async login(email, password) { chk(await sb.auth.signInWithPassword({email, password})); },
     async logout() { await sb.auth.signOut(); },
     async catalog() {
@@ -99,6 +108,9 @@ function supaApi(sb) {
 }
 
 /* =================== estado =================== */
+let me = '', staffMap = new Map(), admin = false;
+const sellerName = e => { e = String(e || '').toLowerCase(); return staffMap.get(e) || (e ? (e.includes('@') ? e.split('@')[0] : e) : 'Sem registro'); };
+let hist = [];
 let api = null, products = [], stock = {}, cart = {}, pay = '', sales = [], closing = null, busy = false, toastT = 0;
 try { cart = JSON.parse(localStorage.getItem('bm-cart') || '{}') || {}; pay = localStorage.getItem('bm-pay') || ''; } catch (e) {}
 const saveCart = () => { try { localStorage.setItem('bm-cart', JSON.stringify(cart)); localStorage.setItem('bm-pay', pay); } catch (e) {} };
@@ -119,7 +131,8 @@ const errMsg = e => { const m = (e && (e.message || e.error_description)) || '';
 const views = ['vender', 'fechamento', 'produtos'];
 let ready = false;
 function route() {
-  const v = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'vender';
+  let v = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'vender';
+  if (!admin && v === 'fechamento') v = 'vender';
   for (const n of views) { $('v-' + n).hidden = !ready || n !== v; const t = $('t-' + n); n === v ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current'); }
   if (ready && v === 'fechamento') loadDay();
 }
@@ -207,16 +220,16 @@ $('day').value = today();
 $('day').onchange = () => { if ($('day').value) loadDay(); };
 async function loadDay() {
   const d = $('day').value; $('dayname').textContent = fmtDay(d);
-  try { const [s, c, h] = await Promise.all([api.daySales(d), api.closing(d), api.closings()]); if ($('day').value !== d) return; sales = s; closing = c; renderClose(h); }
+  try { const [s, c, h, hi] = await Promise.all([api.daySales(d), api.closing(d), api.closings(), api.history(d)]); if ($('day').value !== d) return; sales = s; closing = c; hist = hi; renderClose(h); }
   catch (e) { $('sales').innerHTML = '<li class="empty"></li>'; $('sales').firstChild.textContent = errMsg(e); }
 }
 function summary() { return summarize(sales); }
 function summarize(list) {
-  const ok = list.filter(s => !s.canceled), bp = new Map(), bpay = new Map(); let tot = 0, items = 0;
-  for (const s of ok) { tot += +s.total; const k = s.payment || 'Não informado', y = bpay.get(k) || {payment: k, n: 0, value: 0}; y.n++; y.value += +s.total; bpay.set(k, y);
+  const ok = list.filter(s => !s.canceled), bp = new Map(), bpay = new Map(), bsel = new Map(); let tot = 0, items = 0;
+  for (const s of ok) { tot += +s.total; const sn = sellerName(s.seller), z = bsel.get(sn) || {seller: sn, n: 0, items: 0, value: 0}; z.n++; z.value += +s.total; z.items += (s.sale_items || []).reduce((a, i) => a + i.qty, 0); bsel.set(sn, z); const k = s.payment || 'Não informado', y = bpay.get(k) || {payment: k, n: 0, value: 0}; y.n++; y.value += +s.total; bpay.set(k, y);
     for (const i of s.sale_items || []) { items += i.qty; const kk = i.product_id + '|' + i.size, r = bp.get(kk) || {product_id: i.product_id, name: i.name, size: i.size, qty: 0, value: 0}; r.qty += i.qty; r.value += i.qty * i.unit_price; bp.set(kk, r); } }
   const stockNow = products.flatMap(p => sizesOf(p).map(z => ({product_id: p.id, name: p.name, size: z, qty: avail(p.id, z)})));
-  return {total: Math.round(tot*100)/100, n_sales: ok.length, n_items: items, sold: [...bp.values()].sort((a, b) => b.value - a.value), payments: [...bpay.values()].sort((a, b) => b.value - a.value), stock: stockNow};
+  return {total: Math.round(tot*100)/100, n_sales: ok.length, n_items: items, sold: [...bp.values()].sort((a, b) => b.value - a.value), payments: [...bpay.values()].sort((a, b) => b.value - a.value), sellers: [...bsel.values()].sort((a, b) => b.value - a.value), stock: stockNow};
 }
 function bars(rows, label) { const max = Math.max(1, ...rows.map(r => r.value));
   return rows.map(r => `<div class="row"><div class="t"><span>${label(r)}</span><b>${esc(brl(r.value))}</b></div><div class="tr"><i style="width:${(r.value / max * 100).toFixed(1)}%"></i></div></div>`).join(''); }
@@ -227,17 +240,19 @@ function renderClose(hist) {
   const S = summary(), d = $('day').value, isToday = d === today();
   $('k-tot').textContent = brl(S.total); $('k-n').textContent = S.n_sales; $('k-i').textContent = S.n_items; $('k-m').textContent = brl(S.n_sales ? S.total / S.n_sales : 0);
   $('byprod').innerHTML = S.sold.length ? bars(S.sold, r => `<b>${r.qty}×</b> ${esc(r.name)}${sizeLabel(r.size) ? ' ' + esc(r.size) : ''}`) : '<div class="empty">Nada vendido neste dia.</div>';
+  $('bysel').innerHTML = S.sellers.length ? bars(S.sellers, r => `${esc(r.seller)} <span style="color:var(--mute)">(${r.n} ${r.n === 1 ? 'venda' : 'vendas'})</span>`) : '<div class="empty">Sem vendas.</div>';
   $('bypay').innerHTML = S.payments.length ? bars(S.payments, r => `${esc(r.payment)} <span style="color:var(--mute)">(${r.n} ${r.n === 1 ? 'venda' : 'vendas'})</span>`) : '<div class="empty">Sem vendas.</div>';
   const snap = !isToday && closing && Array.isArray(closing.stock) ? closing.stock : null;
   $('stkh').textContent = snap ? 'Estoque no fechamento' : 'Estoque agora';
   $('stk').innerHTML = stockRows(snap || S.stock) || '<div class="empty">Sem produtos.</div>';
   $('sales').innerHTML = sales.length ? sales.map(s => `<li data-id="${esc(s.id)}" class="${s.canceled ? 'cx' : ''}"><span class="h">${hhmm(s.created_at)}</span>
-    <div><div class="it">${(s.sale_items || []).map(i => esc(i.qty + '× ' + i.name + (sizeLabel(i.size) ? ' ' + i.size : ''))).join(', ')}</div><div class="pm">${esc(s.canceled ? 'Cancelada' : (s.payment || '') + (s.cash_received != null ? ' · recebido ' + brl(s.cash_received) + ' · troco ' + brl(s.change_given) : ''))}</div></div>
+    <div><div class="it">${(s.sale_items || []).map(i => esc(i.qty + '× ' + i.name + (sizeLabel(i.size) ? ' ' + i.size : ''))).join(', ')}</div><div class="pm">${esc((s.canceled ? 'Cancelada' : (s.payment || '') + (s.cash_received != null ? ' · recebido ' + brl(s.cash_received) + ' · troco ' + brl(s.change_given) : '')) + ' · ' + sellerName(s.seller) + (s.canceled && s.canceled_by ? ' · cancelada por ' + sellerName(s.canceled_by) : ''))}</div></div>
     <span class="v">${esc(brl(s.total))}</span>${s.canceled ? '' : '<button class="del">Cancelar venda</button>'}</li>`).join('') : '<li class="empty">Nenhuma venda registrada.</li>';
   const c = $('closed');
   if (closing) { c.hidden = false; const diff = Math.abs(+closing.total - S.total) > 0.001 || closing.n_sales !== S.n_sales;
     c.textContent = 'Dia fechado às ' + hhmm(closing.closed_at) + ' com ' + brl(closing.total) + ' em ' + closing.n_sales + ' vendas.' + (diff ? ' Houve mudanças depois; feche de novo para atualizar.' : '');
     $('close').textContent = 'Fechar de novo'; } else { c.hidden = true; $('close').textContent = 'Fechar o dia'; }
+  $('log').innerHTML = hist.length ? hist.map(h => `<li><span class="h">${hhmm(h.at)}</span><div><div class="it">${esc(h.acao)}</div><div class="pm">${esc(h.detalhe)}</div></div><span class="v" style="font-weight:600">${esc(sellerName(h.quem) || 'Sistema')}</span></li>`).join('') : '<li class="empty">Nenhuma alteração neste dia.</li>';
   if (hist) $('hist').innerHTML = hist.length ? hist.map(h => `<li><button data-d="${esc(h.day)}">${esc(fmtDay(h.day))}</button><b>${esc(brl(h.total))}</b></li>`).join('') : '<li class="empty">Nenhum fechamento ainda.</li>';
 }
 $('hist').onclick = e => { const b = e.target.closest('button'); if (!b) return; $('day').value = b.dataset.d; loadDay(); scrollTo({top: 0, behavior: 'smooth'}); };
@@ -247,7 +262,7 @@ function summaryText() {
   const S = summary(), d = $('day').value, snap = d !== today() && closing ? closing.stock : S.stock;
   const st = new Map(); for (const r of snap) st.set(r.name, (st.get(r.name) || []).concat(r));
   return [(CFG.STORE_NAME || 'Loja') + ' · Fechamento ' + fmtDay(d), '', 'VENDIDO', ...(S.sold.length ? S.sold.map(r => r.qty + 'x ' + r.name + (sizeLabel(r.size) ? ' ' + r.size : '') + ': ' + brl(r.value)) : ['Nada vendido']), '',
-    'Total: ' + brl(S.total) + ' (' + S.n_sales + ' vendas, ' + S.n_items + ' itens)', ...S.payments.map(p => p.payment + ': ' + brl(p.value)), '', 'ESTOQUE',
+    'Total: ' + brl(S.total) + ' (' + S.n_sales + ' vendas, ' + S.n_items + ' itens)', ...S.payments.map(p => p.payment + ': ' + brl(p.value)), '', 'POR VENDEDOR', ...S.sellers.map(v => v.seller + ': ' + brl(v.value) + ' (' + v.n + (v.n === 1 ? ' venda)' : ' vendas)')), '', 'ESTOQUE',
     ...[...st].map(([n, rs]) => { const t = rs.reduce((a, r) => a + r.qty, 0); return n + ': ' + (t ? (rs.length > 1 ? rs.sort((a, b) => sizeSort(a.size, b.size)).map(r => r.size + ' ' + r.qty).join(', ') : t) : 'esgotado'); })].join('\n');
 }
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(summaryText()); toast('Resumo copiado. Cole no WhatsApp.'); } catch (e) { toast('Não deu para copiar neste aparelho.'); } };
@@ -320,17 +335,33 @@ function buildPdf(R) {
   after();
   if (cash.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90);
     doc.text('Dinheiro: recebido ' + brl(rec) + ', troco dado ' + brl(chg) + ', ficou no caixa ' + brl(rec - chg) + ' (vendas com valor recebido informado).', M, y - 4); y += 4; }
+  // vendedores
+  title('POR VENDEDOR');
+  table({...base, startY: y, head: [['Vendedor', 'Vendas', 'Itens', 'Valor']],
+    body: S.sellers.length ? S.sellers.map(v => [v.seller, v.n, v.items, brl(v.value)]) : empty('Sem vendas.', 4),
+    foot: S.sellers.length ? [['Total', S.n_sales, S.n_items, brl(S.total)]] : undefined,
+    columnStyles: {1: {cellWidth: 24}, 2: {cellWidth: 24}, 3: {cellWidth: 36}}, didParseCell: align({1: 'right', 2: 'right', 3: 'right'})});
+  after();
   // vendas
   title(period ? 'VENDAS DO PERÍODO' : 'VENDAS DO DIA');
   const list = R.list.slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
   const when = s => period ? brDate(s.day).slice(0, 5) + ' ' + hhmm(s.created_at) : hhmm(s.created_at);
-  table({...base, startY: y, head: [[period ? 'Data' : 'Hora', 'Itens', 'Pagamento', 'Recebido', 'Troco', 'Total']],
+  table({...base, startY: y, styles: {...base.styles, fontSize: 8.5}, head: [[period ? 'Data' : 'Hora', 'Itens', 'Vendedor', 'Pagamento', 'Recebido', 'Troco', 'Total']],
     body: list.length ? list.map(s => [when(s), (s.sale_items || []).map(i => i.qty + 'x ' + i.name + (sizeLabel(i.size) ? ' ' + i.size : '')).join('\n'),
-      s.canceled ? 'Cancelada' : (s.payment || '-'), s.cash_received != null ? brl(s.cash_received) : '-', s.change_given != null ? brl(s.change_given) : '-', brl(s.total)]) : empty('Nenhuma venda registrada.', 6),
-    columnStyles: {0: {cellWidth: period ? 24 : 15}, 2: {cellWidth: 24}, 3: {cellWidth: 23}, 4: {cellWidth: 21}, 5: {cellWidth: 25}},
-    didParseCell: c => { if (c.column.index >= 3) c.cell.styles.halign = 'right';
+      sellerName(s.seller), s.canceled ? 'Cancelada' : (s.payment || '-'), s.cash_received != null ? brl(s.cash_received) : '-', s.change_given != null ? brl(s.change_given) : '-', brl(s.total)]) : empty('Nenhuma venda registrada.', 6),
+    columnStyles: {0: {cellWidth: period ? 22 : 14}, 2: {cellWidth: 24}, 3: {cellWidth: 22}, 4: {cellWidth: 22}, 5: {cellWidth: 20}, 6: {cellWidth: 23}},
+    didParseCell: c => { if (c.column.index >= 4) c.cell.styles.halign = 'right';
       if (c.section === 'body' && list[c.row.index] && list[c.row.index].canceled) { c.cell.styles.textColor = [160, 160, 160]; c.cell.styles.fontStyle = 'italic'; } }});
   after();
+  // alterações do dia
+  if (!period && R.hist && R.hist.length) {
+    title('ALTERAÇÕES DO DIA');
+    const hl = R.hist.slice().sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    table({...base, startY: y, styles: {...base.styles, fontSize: 8.5}, head: [['Hora', 'Quem', 'O que', 'Detalhe']],
+      body: hl.map(h => [hhmm(h.at), sellerName(h.quem) || 'Sistema', h.acao, String(h.detalhe).replace(/→/g, '->')]),
+      columnStyles: {0: {cellWidth: 14}, 1: {cellWidth: 26}, 2: {cellWidth: 34}}});
+    after();
+  }
   // estoque
   title(R.stockTitle);
   const g = new Map(); for (const r of R.stock) g.set(r.name, (g.get(r.name) || []).concat(r));
@@ -353,7 +384,7 @@ async function runReport(btn, make) {
   btn.disabled = false; btn.innerHTML = label;
 }
 $('pdf').onclick = () => runReport($('pdf'), async () => { const d = $('day').value, snap = d !== today() && closing && Array.isArray(closing.stock);
-  return {kind: 'dia', from: d, to: d, list: sales, closing, stock: snap ? closing.stock : stockNow(), stockTitle: snap ? 'ESTOQUE NO FECHAMENTO' : 'ESTOQUE'}; });
+  return {kind: 'dia', from: d, to: d, list: sales, closing, hist, stock: snap ? closing.stock : stockNow(), stockTitle: snap ? 'ESTOQUE NO FECHAMENTO' : 'ESTOQUE'}; });
 { const t = new Date(); $('rfrom').value = dayOf(new Date(t.getFullYear(), t.getMonth(), 1)); $('rto').value = today(); }
 $('rpdf').onclick = () => { const from = $('rfrom').value, to = $('rto').value;
   if (!from || !to) return toast('Escolha as duas datas.'); if (from > to) return toast('A data inicial precisa ser antes da final.');
@@ -362,6 +393,12 @@ $('rpdf').onclick = () => { const from = $('rfrom').value, to = $('rto').value;
 /* =================== produtos =================== */
 function renderProducts() {
   if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#plist')) return;
+  if (!admin) { $('plist').innerHTML = products.map(p => `<div class="pc" data-id="${esc(p.id)}">
+    <div class="ph">${imgOk(p.image_url) ? `<img src="${esc(p.image_url)}" alt="Foto de ${esc(p.name)}" style="width:100%;height:100%;object-fit:contain">` : ''}</div>
+    <div class="f"><b style="text-transform:uppercase;font-size:14px">${esc(p.name)}</b><span style="color:var(--mute)">${esc(brl(p.price))}</span></div>
+    <div class="stin">${sizesOf(p).map(z => `<label>${sizeLabel(z) ? 'Estoque ' + esc(z) : 'Estoque'}<input name="st" data-z="${esc(z)}" inputmode="numeric" value="${avail(p.id, z)}"></label>`).join('')}</div>
+    <div class="acts"><button data-a="save" class="sv">Salvar estoque</button></div>
+    <div class="msg"></div></div>`).join('') || '<p class="empty">Nenhum produto.</p>'; return; }
   $('plist').innerHTML = products.map((p, i) => `<div class="pc" data-id="${esc(p.id)}">
     <div class="ph"><label class="file" title="Trocar foto">${imgOk(p.image_url) ? `<img src="${esc(p.image_url)}" alt="Foto de ${esc(p.name)}">` : 'Pôr foto'}<input type="file" accept="image/*"></label></div>
     <div class="f"><label>Nome<input name="name" value="${esc(p.name)}" maxlength="40"></label>
@@ -375,7 +412,8 @@ $('plist').addEventListener('focusout', () => setTimeout(() => { if (!document.a
 $('plist').onclick = async e => {
   const b = e.target.closest('button'); if (!b) return; const card = b.closest('.pc'), id = card.dataset.id, p = products.find(x => x.id === id); if (!p) return;
   if (b.dataset.a === 'save') {
-    const name = card.querySelector('[name=name]').value.trim(), price = parsePrice(card.querySelector('[name=price]').value);
+    const nameEl = card.querySelector('[name=name]'), priceEl = card.querySelector('[name=price]');
+    const name = nameEl ? nameEl.value.trim() : p.name, price = priceEl ? parsePrice(priceEl.value) : p.price;
     if (!name) return pmsg(card, 'Dê um nome ao produto.'); if (price === null) return pmsg(card, 'Preço inválido. Use por exemplo 109,90.');
     const sts = [...card.querySelectorAll('[name=st]')].map(i => ({z: i.dataset.z, q: parseInt(i.value, 10)}));
     if (sts.some(s => !(s.q >= 0))) return pmsg(card, 'Estoque precisa ser um número, 0 ou mais.');
@@ -420,7 +458,36 @@ async function refresh() {
     renderTiles(); renderProducts(); if (location.hash === '#fechamento') loadDay(); }
   catch (e) { status(errMsg(e)); }
 }
-function start() { ready = true; $('login').hidden = true; status('Carregando produtos…'); route(); refresh();
+// Login por nome de usuário: "maria" vira "maria@bm.example.com" (e-mail fictício, ninguém recebe nada).
+const LOGIN_DOMAIN = CFG.LOGIN_DOMAIN || 'bm.example.com';
+const loginEmail = v => { v = String(v || '').trim().toLowerCase(); return v.includes('@') ? v : v + '@' + LOGIN_DOMAIN; };
+async function loadMe() { try { const [ss, st, ad] = await Promise.all([api.session(), api.staff(), api.isAdmin()]); staffMap = new Map(st.map(r => [String(r.email).toLowerCase(), r.nome])); me = ss ? ss.email : ''; admin = ad; } catch (e) {}
+  $('who').textContent = me ? 'Vendendo como ' + sellerName(me) + (api.demo ? '' : ' ·') : '';
+  $('chpw').hidden = $('chpw2').hidden = api.demo || !me;
+  $('t-fechamento').hidden = !admin; $('t-produtos').textContent = admin ? 'Produtos' : 'Estoque';
+  for (const id of ['addp', 'newp', 'phint']) if ($(id)) $(id).hidden = !admin || id === 'newp';
+  renderProducts(); route();
+  try { if (await api.mustChange()) askNewPassword(); } catch (e) {} }
+let pwVoluntary = false;
+function askNewPassword(voluntary) {
+  pwVoluntary = !!voluntary;
+  $('pwt').textContent = voluntary ? 'Mudar senha' : 'Crie sua senha';
+  $('pwtxt').textContent = voluntary ? 'Escolha uma senha nova, com pelo menos 6 caracteres. Ela vale a partir do próximo login.' : 'É o seu primeiro acesso. Troque a senha inicial por uma só sua, com pelo menos 6 caracteres. Ela vale nos próximos logins.';
+  $('pwout').textContent = voluntary ? 'Cancelar' : 'Sair';
+  $('pwdwrap').hidden = false; $('pw1').value = ''; $('pw2').value = ''; $('pwerr').textContent = ''; $('pw1').focus();
+}
+$('pwd').onsubmit = async e => { e.preventDefault();
+  const a = $('pw1').value, b = $('pw2').value, err = t => { $('pwerr').textContent = t; };
+  if (a.length < 6) return err('A senha precisa ter pelo menos 6 caracteres.');
+  if (/\s/.test(a)) return err('A senha não pode ter espaços.');
+  if (a !== b) return err('As duas senhas não são iguais.');
+  const btn = $('pwok'); btn.disabled = true; err('');
+  try { await api.changePassword(a); $('pwdwrap').hidden = true; toast('Senha trocada. Use a nova senha nos próximos acessos.'); }
+  catch (x) { const m = String(x && x.message || ''); err(/same|different/i.test(m) ? 'Escolha uma senha diferente da inicial.' : /weak|short|length/i.test(m) ? 'Senha fraca demais. Tente outra.' : errMsg(x)); }
+  btn.disabled = false; };
+$('pwout').onclick = async () => { if (pwVoluntary) { $('pwdwrap').hidden = true; return; } await api.logout(); location.reload(); };
+$('chpw').onclick = () => askNewPassword(true); $('chpw2').onclick = () => askNewPassword(true);
+function start() { ready = true; $('login').hidden = true; loadMe(); status('Carregando produtos…'); route(); refresh();
   setInterval(() => { if (!document.hidden && !busy && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#plist,#newp'))) refresh(); }, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); }); }
 function loadScript(src) { return new Promise((r, j) => { const s = document.createElement('script'); s.src = src; s.onload = r; s.onerror = j; document.head.appendChild(s); }); }
@@ -436,7 +503,7 @@ function loadScript(src) { return new Promise((r, j) => { const s = document.cre
   if (await api.session()) return start();
   status(''); $('login').hidden = false; $('lemail').focus();
   $('login').onsubmit = async e => { e.preventDefault(); $('lerr').textContent = '';
-    try { await api.login($('lemail').value.trim(), $('lpass').value); start(); }
+    try { await api.login(loginEmail($('lemail').value), $('lpass').value); start(); }
     catch (err) { $('lerr').textContent = /invalid/i.test(err.message || '') ? 'E-mail ou senha errados.' : errMsg(err); } };
 })();
 }

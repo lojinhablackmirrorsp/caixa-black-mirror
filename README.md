@@ -9,12 +9,17 @@ Guia rápido para quem está no caixa.
 ## 1. Primeiro acesso no celular
 
 1. Abra o endereço acima no navegador do celular.
-2. Entre com o **e-mail e a senha da loja**. Depois disso, o celular fica conectado e não pede de novo.
+2. Entre com o **seu usuário e a senha inicial**. No primeiro acesso, o app pede para você **criar uma senha nova** (pelo menos 6 caracteres). Depois disso, use sempre a senha nova. Para trocar a senha quando quiser, toque em **Mudar senha**, logo abaixo das abas, ao lado do seu nome. Cada pessoa tem o seu, e é assim que o app sabe quem fez cada venda. Depois disso, o celular fica conectado e não pede de novo.
+   - Embaixo das abas aparece **Vendendo como …** com o seu nome. Se o celular for de outra pessoa, use **Sair desta conta** no fim da aba Produtos e entre com o seu usuário.
 3. Deixe o app na tela inicial para abrir como um aplicativo:
    - **iPhone (Safari):** botão Compartilhar > **Adicionar à Tela de Início**.
    - **Android (Chrome):** menu **⋮** > **Adicionar à tela inicial**.
 
 O app tem três abas no topo: **Vender**, **Fechamento** e **Produtos**.
+
+Existem dois níveis de acesso:
+- **Gerente:** vê tudo, incluindo **Fechamento**, relatórios em PDF, preços e fotos.
+- **Vendedor:** vê só **Vender** e **Estoque**. Pode vender, desfazer a própria venda e ajustar o estoque, mas não vê o fechamento nem os relatórios, e não muda preço nem foto.
 
 ---
 
@@ -62,12 +67,17 @@ Os itens **voltam para o estoque** e a venda sai do total do dia. Ela continua n
    - **Total vendido**, número de vendas, itens vendidos e ticket médio;
    - **Vendido por produto** (com o tamanho de cada camiseta);
    - **Por pagamento** (quanto entrou em Pix, Dinheiro e Cartão), para bater com o caixa;
+   - **Por vendedor** (quanto cada pessoa vendeu);
    - **Estoque que sobrou**.
 3. Toque em **Fechar o dia** e confirme. Isso guarda o resumo das vendas e o estoque do momento.
 4. Se quiser mandar o resumo no WhatsApp, toque em **Copiar resumo** e cole na conversa.
 5. Para guardar ou imprimir, toque no botão preto **Baixar PDF do dia**, logo no topo da aba. O app gera um relatório em PDF com tabelas: total, vendas, o que saiu de cada produto, formas de pagamento, a lista de vendas (com valor recebido e troco) e o estoque que sobrou.
 
 > Vendeu ou cancelou alguma coisa depois de fechar? O app avisa. É só tocar em **Fechar de novo** para atualizar.
+
+### Histórico de alterações (só gerente)
+
+Ainda na aba **Fechamento**, o quadro **Histórico de alterações** mostra tudo o que foi mudado no dia: ajustes de estoque, preços, nomes, fotos, produtos excluídos, vendas canceladas e fechamentos. Cada linha diz **quem fez, a hora e o antes → depois**. Isso também sai no **PDF do dia**. Ninguém consegue apagar esse histórico pelo app.
 
 Para ver um dia anterior, mude a data no campo **Dia** ou toque num dia da lista **Fechamentos anteriores**.
 
@@ -101,7 +111,7 @@ Outra pessoa vendeu a última unidade ao mesmo tempo. O app já atualizou o esto
 Espere o sinal voltar e toque em Finalizar de novo. O pedido não se perde.
 
 **Pediu login de novo.**
-Entre com o mesmo e-mail e senha da loja.
+Entre com o seu usuário e senha.
 
 **Os números não atualizaram.**
 Feche e abra o app, ou puxe a tela para recarregar. Ele também se atualiza sozinho a cada poucos segundos.
@@ -110,6 +120,16 @@ Feche e abra o app, ou puxe a tela para recarregar. Ele também se atualiza sozi
 Fale com o responsável pela loja. A senha é trocada no painel do Supabase, em Authentication > Users.
 
 ---
+
+## Só para o responsável: criar um login novo
+
+1. No Supabase, vá em **Authentication > Users > Add user > Create new user**.
+2. Em **Email**, coloque o usuário seguido de `@bm.example.com`, tudo em minúsculas e sem espaço. Exemplo: `maria@bm.example.com`. É um e-mail de mentira: ninguém recebe nada.
+3. Em **Password**, coloque a senha inicial da pessoa, com **pelo menos 6 caracteres**.
+4. Marque **Auto Confirm User** e clique em **Create user**.
+5. Defina o nome e o nível de acesso: abra **Table Editor > vendedores > Insert row**, com `email` = `maria@bm.example.com`, `nome` = `Maria` e `papel` = `gerente` ou `vendedor`. Quem não estiver nessa tabela entra como vendedor.
+
+Para mudar o nível de alguém depois, troque o `papel` dessa pessoa na tabela **vendedores**. Se alguém esquecer a senha, troque a senha dessa pessoa no Supabase (Authentication > Users > ⋮ > Reset password não serve, porque o e-mail é de mentira; use **Update user** e coloque uma senha nova com pelo menos 6 caracteres) e marque `trocou_senha` = `false` na tabela vendedores para ela criar outra no próximo acesso. O login antigo da loja, com e-mail de verdade, continua como gerente e com a mesma senha de antes.
 
 ## Só para o responsável: apagar os testes
 
